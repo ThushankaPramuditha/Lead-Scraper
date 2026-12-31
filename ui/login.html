@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Login | Heyreach Scraper</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="login-shell">
+      <section class="login-card">
+        <div class="login-card__top">
+          <div class="tool-header__brand login-card__brand">
+            <div class="brand__mark">WR</div>
+            <div>
+              <p class="brand__eyebrow">Heyreach Tool</p>
+              <h1>Log In</h1>
+            </div>
+          </div>
+        </div>
+
+        <div class="login-card__body">
+          <form id="loginForm" class="login-form">
+            <label class="field">
+              <span>Email</span>
+              <input id="email" name="email" type="email" autocomplete="username" required />
+            </label>
+
+            <label class="field">
+              <span>Password</span>
+              <input id="password" name="password" type="password" autocomplete="current-password" required />
+            </label>
+
+            <div class="form-footer">
+              <p id="loginMessage" class="form-message"></p>
+              <button id="loginButton" class="button" type="submit">Continue</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <script src="/login.js"></script>
+  </body>
+</html>

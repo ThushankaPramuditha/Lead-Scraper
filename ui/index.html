@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Heyreach Scraper</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="wizard-shell">
+      <section class="wizard-card">
+        <header class="wizard-header">
+          <div>
+            <p class="eyebrow">Heyreach Tool</p>
+            <h1>Lead Scraper</h1>
+            <p class="subtitle">A small three-step flow for queueing a scrape and reviewing the final leads.</p>
+          </div>
+          <ol class="wizard-steps" aria-label="Wizard steps">
+            <li id="stepIndicatorSetup" class="wizard-step is-active">Setup</li>
+            <li id="stepIndicatorProgress" class="wizard-step">Progress</li>
+            <li id="stepIndicatorResults" class="wizard-step">Results</li>
+          </ol>
+        </header>
+
+        <section id="stepSetup" class="wizard-panel is-active">
+          <div class="panel-header">
+            <div>
+              <h2>Step 1</h2>
+              <p>Enter the Sales Navigator search, then pick a sender and product.</p>
+            </div>
+            <button id="reloadAccountsButton" class="button button--ghost" type="button">Refresh Senders</button>
+          </div>
+
+          <form id="scrapeForm" class="setup-form">
+            <label class="field field--full">
+              <span>Sales Nav URL</span>
+              <textarea
+                id="searchUrl"
+                name="searchUrl"
+                rows="5"
+                placeholder="https://www.linkedin.com/sales/search/people?query=..."
+                required
+              ></textarea>
+            </label>
+
+            <label class="field">
+              <span>Sender</span>
+              <select id="senderChoice" name="senderChoice" required></select>
+            </label>
+
+            <label class="field">
+              <span>Product</span>
+              <input
+                id="productSearch"
+                name="productSearch"
+                type="text"
+                placeholder="Search products..."
+                list="productsList"
+                autocomplete="off"
+                required
+              />
+              <datalist id="productsList"></datalist>
+              <input id="productId" name="productId" type="hidden" />
+            </label>
+
+            <div class="inline-note">
+              <span><strong id="validAccountsCount">0</strong> valid senders available.</span>
+              <span>Selected product ID: <strong id="selectedProductId">-</strong></span>
+            </div>
+
+            <div class="inline-note inline-note--link">
+              <span>PeerAnalyst link</span>
+              <a id="selectedPeeranalystLink" href="#" target="_blank" rel="noreferrer">-</a>
+            </div>
+
+            <div class="form-footer">
+              <p id="formMessage" class="form-message"></p>
+              <button id="submitButton" class="button" type="submit">Start Scrape</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="stepProgress" class="wizard-panel" aria-hidden="true">
+          <div class="panel-header panel-header--stacked">
+            <div>
+              <h2>Step 2</h2>
+              <p>The job is running. This screen keeps only the current state and lead total.</p>
+            </div>
+            <span id="phaseBadge" class="status-pill">Idle</span>
+          </div>
+
+          <div class="progress-block">
+            <div id="progressBar" class="progress-bar" data-state="idle">
+              <div id="progressFill" class="progress-bar__fill"></div>
+            </div>
+            <p id="progressLabel" class="progress-copy">Waiting for a scrape run.</p>
+          </div>
+
+          <div class="running-total">
+            <span class="running-total__label">Current Running Total</span>
+            <strong id="statLeadCount">0</strong>
+          </div>
+        </section>
+
+        <section id="stepResults" class="wizard-panel" aria-hidden="true">
+          <div class="panel-header">
+            <div>
+              <h2>Step 3</h2>
+              <p>The scrape is complete. Showing only the final lead basics.</p>
+            </div>
+            <div class="results-meta">
+              <span id="resultsCount">0 leads</span>
+            </div>
+          </div>
+
+          <div class="results-table-wrap">
+            <table class="results-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Company</th>
+                  <th>Location</th>
+                </tr>
+              </thead>
+              <tbody id="resultsBody">
+                <tr class="empty-row">
+                  <td colspan="3">No leads yet. Start a scrape to populate this list.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="panel-actions">
+            <button id="newScrapeButton" class="button" type="button">Start Another Scrape</button>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

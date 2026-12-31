@@ -1,0 +1,30 @@
+.env
+.env.local
+access_token.txt
+__pycache__/
+node_modules/
+.next/
+.vercel/
+npm-debug.log*
+.vercel
+
+# Runtime job logs contain scraped lead data; keep them local.
+logs/jobs/*.ndjson
+
+# Scrape exports
+output/
+
+# macOS
+.DS_Store
+
+# Supabase CLI local state
+supabase/.temp/
+
+# Any other local env file (the example has no secrets)
+.env.*
+!.env.example
+
+# Old scripts with logins or tokens written in them; never commit
+re-auth.sh
+get_list.sh
+run_scrape.sh
