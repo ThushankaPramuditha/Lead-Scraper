@@ -398,7 +398,7 @@ async function waitBeforeSalesNavChunk(jobId, { attempt, chunkIndex, chunkCount,
     jobId,
     "info",
     "salesnav_chunk_cooldown_started",
-    `Waiting at least 5 minutes before starting chunk ${chunkIndex + 1} of ${chunkCount}.`,
+    `Waiting at least 15 minutes before starting chunk ${chunkIndex + 1} of ${chunkCount}.`,
     { ...cooldown, completedChunks: completedLists.length },
   );
   await sleepWithCancellation(jobId, SALESNAV_CHUNK_COOLDOWN_MS, {

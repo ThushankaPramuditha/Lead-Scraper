@@ -1294,7 +1294,7 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
                   <strong>This search is 2.5K+, chunk and scrape</strong>
                   <small>
                     Divide the search into verified links, run them sequentially, wait at least
-                    5 minutes between chunks, then merge and deduplicate the leads.
+                    15 minutes between chunks, then merge and deduplicate the leads.
                   </small>
                 </span>
               </label>
@@ -1334,7 +1334,7 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
                     <strong>Long-running mode</strong>
                     <span>
                       Nothing runs in parallel. Chunk 2 and later—and every retry—wait a minimum
-                      of 5 minutes before starting.
+                      of 15 minutes before starting.
                     </span>
                   </div>
                 </div>
@@ -2163,7 +2163,7 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
                   <li><span>02</span><div><strong>Divide into complete branches</strong><p>Available facets are combined into non-overlapping include/exclude branches until each fits under 2,500.</p></div></li>
                   <li><span>03</span><div><strong>Verify every created link</strong><p>Every candidate link is counted before use; oversized branches are split again and the final set is saved here.</p></div></li>
                   <li><span>04</span><div><strong>Scrape sequentially</strong><p>HeyReach receives one link at a time and the worker records its list ID, account, and captured count.</p></div></li>
-                  <li><span>05</span><div><strong>Cool down between requests</strong><p>Chunk 2 and later—and every retry—wait at least 5 minutes. The countdown remains visible and Stop stays available.</p></div></li>
+                  <li><span>05</span><div><strong>Cool down between requests</strong><p>Chunk 2 and later—and every retry—wait at least 15 minutes. The countdown remains visible and Stop stays available.</p></div></li>
                   <li><span>06</span><div><strong>Merge, deduplicate, and save</strong><p>All lists are fetched, duplicates are removed by LinkedIn identity, then the normal enrichment, scoring, and save pipeline runs.</p></div></li>
                 </ol>
               </section>

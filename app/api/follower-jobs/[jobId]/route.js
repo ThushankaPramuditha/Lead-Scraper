@@ -5,6 +5,7 @@ import {
   getFollowerScrapeJob,
   updateFollowerScrapeJob,
 } from "../../../../lib/follower-jobs.js";
+import { requestPositionRevert } from "../../../../lib/follower-position.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +45,8 @@ export async function DELETE(_request, context) {
       error_message: null,
       webhook_status: "cancelled",
       step_counts: {
-        ...(job.stepCounts || {}),
+        // Also covers a queued retry, which no worker run would clean up after.
+        ...requestPositionRevert(job.stepCounts || {}),
         webhook: {
           status: "cancelled",
         },

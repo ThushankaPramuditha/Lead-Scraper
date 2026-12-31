@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { canSkipPositionSetup } from "../lib/follower-position.js";
 
 const JOBS_PAGE_SIZE = 12;
 // GoLogin accounts can hold hundreds of profiles, so the menu renders a slice.
@@ -1767,7 +1768,7 @@ export default function FollowerWizard({ commitInfo, userEmail, followersSearchU
                             disabled={retryingJobId === selectedJob.id}
                             onClick={() => handleRetryJob(selectedJob.id)}
                             title={
-                              selectedJob.stepCounts?.position?.status === "completed"
+                              canSkipPositionSetup(selectedJob.stepCounts)
                                 ? "Profile setup is already done, so the retry goes straight to scraping"
                                 : "Re-queue this job"
                             }
@@ -1830,8 +1831,8 @@ export default function FollowerWizard({ commitInfo, userEmail, followersSearchU
 
                     {isRetryableJob(selectedJob) ? (
                       <p className="retry-note">
-                        {selectedJob.stepCounts?.position?.status === "completed"
-                          ? "Retry skips profile setup — the position is already on this LinkedIn profile."
+                        {canSkipPositionSetup(selectedJob.stepCounts)
+                          ? "Retry skips profile setup and goes straight to scraping."
                           : "Retry runs the job again from profile setup."}
                         {selectedJob.stepCounts?.settle?.status === "completed" &&
                         selectedJob.listId
@@ -1855,8 +1856,8 @@ export default function FollowerWizard({ commitInfo, userEmail, followersSearchU
                       <div className="job-error">
                         <strong>Profile Revert Failed</strong>
                         <p>
-                          {selectedJob.stepCounts.cleanup.error} The leads were saved,
-                          but position{" "}
+                          {selectedJob.stepCounts.cleanup.error}{" "}
+                          {selectedJob.status === "completed" ? "The leads were saved, but position" : "Position"}{" "}
                           {selectedJob.stepCounts.cleanup.positionId || "(unknown)"} may
                           still be on the LinkedIn profile — remove it by hand.
                         </p>

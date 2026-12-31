@@ -18,6 +18,7 @@ import {
   getFollowerScrapeJob,
   updateFollowerScrapeJob,
 } from "../lib/follower-jobs.js";
+import { canSkipPositionSetup, positionNeedsRevert } from "../lib/follower-position.js";
 import {
   chooseAccount,
   createScrape,
@@ -251,7 +252,7 @@ async function waitBeforeSalesNavChunk(
     jobId,
     "info",
     "salesnav_chunk_cooldown_started",
-    `Waiting at least 5 minutes before starting chunk ${chunkIndex + 1} of ${chunkCount}.`,
+    `Waiting at least 15 minutes before starting chunk ${chunkIndex + 1} of ${chunkCount}.`,
     {
       ...cooldown,
       completedChunks: completedLists.length,
@@ -306,7 +307,7 @@ async function waitBeforeSalesNavChunk(
  * chosen GoLogin profile, so the account looks right before the scrape runs.
  * A failure here fails the job — scraping an unprepared profile is not useful.
  */
-async function preparePositionStep(jobId, job) {
+async function preparePositionStep(jobId, job, { addPosition = addCurrentPosition } = {}) {
   const goLoginProfile = job.goLoginProfile;
   const start = positionStartDate();
 
@@ -331,6 +332,8 @@ async function preparePositionStep(jobId, job) {
         companyName: job.companyName,
         companyUrn: job.companyUrn,
       },
+      // An earlier attempt may have been reverted; this position is a new one.
+      cleanup: { status: "pending" },
     },
   });
   await logJob(
@@ -352,7 +355,7 @@ async function preparePositionStep(jobId, job) {
   let result;
 
   try {
-    result = await addCurrentPosition({
+    result = await addPosition({
       goLoginProfileId: goLoginProfile.id,
       companyId: job.companyUrn,
       companyName: job.companyName,
@@ -408,7 +411,7 @@ async function preparePositionStep(jobId, job) {
         vanityName: result.vanityName,
         linkedinProfileId: result.linkedinProfileId,
         responseStatus: result.responseStatus ?? null,
-        // Needed to revert the profile once the job succeeds.
+        // Needed to revert the profile once the job ends.
         positionId: result.positionId,
         positionIdSource: result.positionIdSource,
         positionIndex: result.positionIndex,
@@ -1488,7 +1491,15 @@ async function processLeadsStep({
  * refuses to act without a position id captured at add time, so it can never
  * delete a position belonging to the account holder.
  */
-async function cleanupPositionStep(jobId, job) {
+export async function cleanupPositionStep(
+  jobId,
+  job,
+  { removePosition = deleteAddedPosition } = {},
+) {
+  if (job.stepCounts?.cleanup?.status === "completed") {
+    return { skipped: true, reason: "already_reverted" };
+  }
+
   const positionStep = job.stepCounts?.position || {};
   const positionId = positionStep.positionId;
   const goLoginProfileId = job.goLoginProfile?.id;
@@ -1547,7 +1558,7 @@ async function cleanupPositionStep(jobId, job) {
   );
 
   try {
-    const result = await deleteAddedPosition({
+    const result = await removePosition({
       goLoginProfileId,
       positionId,
       companyId: job.companyUrn,
@@ -1610,8 +1621,25 @@ async function cleanupPositionStep(jobId, job) {
       { positionId, goLoginProfileId, error: errorContext(error) },
     );
 
-    // Deliberately swallowed: the leads are saved, so the job still succeeded.
+    // Deliberately swallowed: this must not change how the job itself ended.
     return { failed: true, error: message };
+  }
+}
+
+/** Puts the profile back after a run that did not finish. Never throws. */
+async function revertAfterUnfinishedRun(jobId, options) {
+  try {
+    const job = await loadJobOrThrow(jobId);
+
+    if (positionNeedsRevert(job.stepCounts)) {
+      await cleanupPositionStep(jobId, job, options);
+    }
+  } catch (error) {
+    console.error(
+      `[worker] Could not revert the LinkedIn profile of job ${jobId}: ${
+        error instanceof Error ? error.message : error
+      }`,
+    );
   }
 }
 
@@ -1896,7 +1924,8 @@ async function sendCompletionWebhookStep(jobId, payload) {
   }
 }
 
-export async function runFollowerScrapeJob(jobId) {
+// options can replace addPosition and removePosition, so tests never open LinkedIn.
+export async function runFollowerScrapeJob(jobId, options = {}) {
   try {
     await ensureJobNotCancelled(jobId);
     const queuedJob = await loadJobOrThrow(jobId);
@@ -1916,10 +1945,10 @@ export async function runFollowerScrapeJob(jobId) {
       },
     );
 
-    // Step 1: prepare the LinkedIn profile. On a retry where the position was
-    // already written, skip it — the profile is already correct and rewriting it
-    // would add a duplicate entry.
-    if (queuedJob.stepCounts?.position?.status === "completed") {
+    // Step 1: prepare the LinkedIn profile. On a retry where the position is
+    // still there, skip it — adding it again would create a duplicate entry. It is
+    // checked here because a revert can finish after the retry was queued.
+    if (canSkipPositionSetup(queuedJob.stepCounts)) {
       await logJob(
         jobId,
         "info",
@@ -1934,7 +1963,7 @@ export async function runFollowerScrapeJob(jobId) {
         },
       );
     } else {
-      await preparePositionStep(jobId, queuedJob);
+      await preparePositionStep(jobId, queuedJob, options);
     }
 
     await ensureJobNotCancelled(jobId);
@@ -2188,7 +2217,7 @@ export async function runFollowerScrapeJob(jobId) {
     });
 
     // Everything succeeded, so put the LinkedIn profile back.
-    await cleanupPositionStep(jobId, await loadJobOrThrow(jobId));
+    await cleanupPositionStep(jobId, await loadJobOrThrow(jobId), options);
 
     const completedJob = await markJobCompletedStep(jobId, {
       leadCount,
@@ -2234,9 +2263,13 @@ export async function runFollowerScrapeJob(jobId) {
 
     if (currentJob?.status === "cancelled" || error instanceof FollowerJobCancelledError) {
       await markJobCancelledStep(jobId);
+      await revertAfterUnfinishedRun(jobId, options);
       throw error;
     }
 
+    // Before the job is marked failed, so nobody can retry it halfway through and the
+    // webhook reports the result.
+    await revertAfterUnfinishedRun(jobId, options);
     const failedJob = await markJobFailedStep(jobId, message);
     await logJob(
       jobId,

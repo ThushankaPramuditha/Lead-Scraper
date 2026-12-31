@@ -66,7 +66,7 @@ Optional:
 - `JOB_WORKER_POLL_INTERVAL_MS`
 - `JOB_STALE_RUNNING_JOB_MS`
 - `FOLLOWER_SALESNAV_CHUNK_LIMIT` (defaults to `2500`)
-- `FOLLOWER_SALESNAV_CHUNK_COOLDOWN_MS` (defaults to and cannot be lower than `300000`, or 5 minutes)
+- `FOLLOWER_SALESNAV_CHUNK_COOLDOWN_MS` (defaults to and cannot be lower than `900000`, or 15 minutes)
 
 ## 5. Install dependencies and build
 
