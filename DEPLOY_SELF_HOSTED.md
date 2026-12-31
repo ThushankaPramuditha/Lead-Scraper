@@ -29,7 +29,7 @@ npm -v
 
 `next@16.1.6` requires Node.js `20.9.0+`, so Node `22 LTS` is a good target.
 
-## 3. Pull the branch
+## 3. Get the code
 
 ```bash
 cd /var/www
@@ -38,7 +38,7 @@ sudo chown "$USER":"$USER" heyreach-scraper
 cd heyreach-scraper
 git clone <YOUR_REPO_URL> .
 git fetch origin
-git checkout server-deploy
+git checkout main
 ```
 
 ## 4. Add environment variables
@@ -141,8 +141,8 @@ curl -I https://heyreach-scraper.weareteamrocket.com
 ```bash
 cd /var/www/heyreach-scraper
 git fetch origin
-git checkout server-deploy
-git pull origin server-deploy
+git checkout main
+git pull origin main
 npm install
 npm run build
 pm2 restart heyreach-web
