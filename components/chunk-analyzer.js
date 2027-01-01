@@ -232,6 +232,7 @@ export default function ChunkAnalyzer({ commitInfo, userEmail }) {
               <a className="section-nav__tab" href="/">Product</a>
               <a className="section-nav__tab" href="/followers">Followers</a>
               <span aria-current="page" className="section-nav__tab is-active">Chunk</span>
+              <a className="section-nav__tab" href="/direct">Direct</a>
               <a className="section-nav__tab" href="/leads">Leads</a>
             </nav>
             {commitInfo?.label ? (

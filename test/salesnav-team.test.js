@@ -7,7 +7,8 @@ import test from "node:test";
 import { openAccounts } from "../lib/salesnav-accounts.js";
 import { holdRun, openSearchStore, openUsage } from "../lib/salesnav-direct-store.js";
 import { createPageReader } from "../lib/salesnav-direct.js";
-import { choosePart, estimate, runTeam } from "../lib/salesnav-team.js";
+import { estimate } from "../lib/salesnav-plan.js";
+import { choosePart, runTeam } from "../lib/salesnav-team.js";
 
 const urlOf = (part) =>
   `https://www.linkedin.com/sales/search/people?query=(filters%3AList((type%3AINDUSTRY%2Cvalues%3AList((id%3A${part}%2Ctext%3AP%2CselectionType%3AINCLUDED)))))`;

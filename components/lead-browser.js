@@ -198,6 +198,7 @@ export default function LeadBrowser({ commitInfo = null, userEmail }) {
               <a className="section-nav__tab" href="/">Product</a>
               <a className="section-nav__tab" href="/followers">Followers</a>
               <a className="section-nav__tab" href="/chunk">Chunk</a>
+              <a className="section-nav__tab" href="/direct">Direct</a>
               <span aria-current="page" className="section-nav__tab is-active">Leads</span>
             </nav>
             {commitInfo?.label ? (

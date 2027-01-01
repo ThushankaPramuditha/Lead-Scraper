@@ -9,18 +9,18 @@
 //   npm run scrape:salesnav -- run --url="<url>" [--max=200] [--parallel=3]
 //
 // Running the same search again continues it. Results go to output/salesnav-direct.
-import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { captureGoLoginSalesNavSession } from "../lib/gologin-salesnav.js";
 import { loadGoLoginProfiles } from "../lib/gologin.js";
-import { MAX_DAILY_LIMIT, MIN_DAILY_LIMIT, openAccounts } from "../lib/salesnav-accounts.js";
+import { openAccounts } from "../lib/salesnav-accounts.js";
 import { salesNavSearchQueryFromUrl } from "../lib/salesnav-chunker.js";
-import { holdRun, openSearchStore, openUsage } from "../lib/salesnav-direct-store.js";
-import { PAGE_SIZE, browserFetch, createPageReader } from "../lib/salesnav-direct.js";
-import { accountsToday, estimate, runTeam } from "../lib/salesnav-team.js";
+import { openSearchStore, openUsage } from "../lib/salesnav-direct-store.js";
+import { MAX_DAILY_LIMIT, MIN_DAILY_LIMIT, PAGE_SIZE } from "../lib/salesnav-limits.js";
+import { accountsToday, estimate } from "../lib/salesnav-plan.js";
+import { runSearch } from "../lib/salesnav-run.js";
+import { dataDirectory } from "../lib/salesnav-runs.js";
 
-const OUTPUT_DIRECTORY = path.join(process.cwd(), "output", "salesnav-direct");
+const OUTPUT_DIRECTORY = dataDirectory();
 const registry = openAccounts(OUTPUT_DIRECTORY);
 const usageOf = (account) => openUsage(OUTPUT_DIRECTORY, account.id);
 
@@ -49,6 +49,9 @@ async function addAccount(values) {
   const profile = (await loadGoLoginProfiles()).items.find((item) => item.id === id);
   if (!profile) {
     throw new Error("GoLogin has no profile with this ID. Use the profiles command to see them.");
+  }
+  if (!values["owner-agreed"]) {
+    throw new Error("Add --owner-agreed once the owner of this LinkedIn account has agreed to it.");
   }
   const account = await registry.add({
     id,
@@ -106,58 +109,29 @@ async function run(values) {
   const maxLeads = values.max ? numberOption("max", values.max, PAGE_SIZE, 1_000_000) : Infinity;
   const parallel = numberOption("parallel", values.parallel, 1, 50);
   const delay = numberOption("delay", values.delay, 5, 3600);
-  const store = await openSearchStore(OUTPUT_DIRECTORY, salesNavSearchQueryFromUrl(searchUrl));
   const accounts = await registry.list();
   if (!accounts.length) {
     throw new Error("No accounts yet. Add one with the add command.");
   }
 
-  const endRun = await holdRun(OUTPUT_DIRECTORY);
-  const startedAt = Date.now();
-  try {
-    const result = await runTeam({
-      accounts,
-      usageOf,
-      store,
-      searchUrl,
-      parallel,
-      maxLeads,
-      log: (message) => console.log(message),
-      openSession: async (account, use) => {
-        const usage = await usageOf(account);
-        await captureGoLoginSalesNavSession({
-          goLoginProfileId: account.id,
-          searchUrl,
-          onProgress: ({ event }) => console.log(`${account.name}: ${event}`),
-          whileOpen: ({ session, page }) =>
-            use({
-              session,
-              readPage: createPageReader({
-                session,
-                searchUrl,
-                delayMs: delay * 1000,
-                fetchImpl: browserFetch(page),
-                onRequest: () => usage.add({ requests: 1 }),
-              }),
-            }),
-        });
-      },
-    });
-
-    if (!result.accountsReady) {
-      console.log("No account can read more today.");
-    }
-    if (result.plan) {
-      printEstimate(result.plan, await accountsToday(accounts, usageOf));
-    }
-    const { file, leads } = await store.exportCsv();
-    const seconds = Math.round((Date.now() - startedAt) / 1000);
-    console.log(`Read ${result.read} leads in ${seconds}s. ${leads.length} unique leads in ${file}`);
-    if (result.failures.length) {
-      process.exitCode = 1;
-    }
-  } finally {
-    await endRun();
+  const { result, file, leads, seconds } = await runSearch({
+    directory: OUTPUT_DIRECTORY,
+    searchUrl,
+    accounts,
+    parallel,
+    maxLeads,
+    delayMs: delay * 1000,
+    log: (message) => console.log(message),
+  });
+  if (!result.accountsReady) {
+    console.log("No account can read more today.");
+  }
+  if (result.plan) {
+    printEstimate(result.plan, await accountsToday(accounts, usageOf));
+  }
+  console.log(`Read ${result.read} leads in ${seconds}s. ${leads.length} unique leads in ${file}`);
+  if (result.failures.length) {
+    process.exitCode = 1;
   }
 }
 

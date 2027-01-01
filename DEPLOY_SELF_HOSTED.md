@@ -157,4 +157,5 @@ pm2 restart heyreach-worker
 - Parallel jobs need [supabase/migrations/20270103000000_parallel_jobs.sql](supabase/migrations/20270103000000_parallel_jobs.sql). Run it once in Supabase, after the new worker is deployed. Until then only one product job and one follower job run at a time.
 - If the worker crashes mid-job and the job stops updating for 15 minutes, it will be marked failed automatically so the queue can move again.
 - Full per-job logs are saved to server log files before the completion webhook is sent.
+- The Direct page (`/direct`) needs no worker and no database table. It starts its own process on the web server and keeps accounts, progress and leads in `output/salesnav-direct`. Back up that folder; set `SALESNAV_DATA_DIR` to keep it somewhere else. Restarting `heyreach-web` can end a running search; press Continue to go on.
 - Back up or rotate the `logs/` directory at the server level if you want long-term retention.

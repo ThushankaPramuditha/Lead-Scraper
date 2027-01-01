@@ -1224,6 +1224,7 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
               <a className="section-nav__tab" href="/chunk">
                 Chunk
               </a>
+              <a className="section-nav__tab" href="/direct">Direct</a>
               <a className="section-nav__tab" href="/leads">
                 Leads
               </a>
