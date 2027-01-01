@@ -7,8 +7,8 @@ import {
   shouldPaceSalesNavChunk,
 } from "../lib/salesnav-pacing.js";
 
-test("enforces a minimum 5-minute Sales Navigator cooldown", () => {
-  assert.equal(MIN_SALESNAV_CHUNK_COOLDOWN_MS, 5 * 60 * 1000);
+test("enforces a minimum 15-minute Sales Navigator cooldown", () => {
+  assert.equal(MIN_SALESNAV_CHUNK_COOLDOWN_MS, 15 * 60 * 1000);
   assert.ok(SALESNAV_CHUNK_COOLDOWN_MS >= MIN_SALESNAV_CHUNK_COOLDOWN_MS);
 });
 

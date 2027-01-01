@@ -5,6 +5,7 @@ import {
   getFollowerScrapeJob,
   retryFollowerScrapeJob,
 } from "../../../../../lib/follower-jobs.js";
+import { canSkipPositionSetup } from "../../../../../lib/follower-position.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export async function POST(_request, context) {
 
   try {
     const job = await retryFollowerScrapeJob(jobId);
-    const skippedPosition = existing.stepCounts?.position?.status === "completed";
+    const skippedPosition = canSkipPositionSetup(existing.stepCounts);
     const reusedList =
       existing.stepCounts?.settle?.status === "completed" && Boolean(existing.listId);
 

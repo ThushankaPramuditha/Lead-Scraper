@@ -8,7 +8,7 @@ import {
 } from "../../../lib/data.js";
 import {
   createScrapeJob,
-  getActiveScrapeJob,
+  listRunningScrapeJobs,
   listScrapeJobs,
   updateScrapeJob,
 } from "../../../lib/jobs";
@@ -73,13 +73,12 @@ export async function GET(request) {
       limit: pageSize,
     });
     const totalPages = totalCount > 0 ? Math.ceil(totalCount / limit) : 1;
-    const activeJob = await getActiveScrapeJob();
+    const activeJobs = await listRunningScrapeJobs();
 
     return NextResponse.json({
       ok: true,
       items,
-      activeJob,
-      activeJobId: activeJob?.id || null,
+      activeJobs,
       pagination: {
         page: currentPage,
         pageSize: limit,

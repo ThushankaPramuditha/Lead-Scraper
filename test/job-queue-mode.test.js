@@ -4,8 +4,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { initialJobStatus, isWaitingJobStatus } from "../lib/job-queue-mode.js";
-import { processNextJobOnce } from "../lib/job-worker.js";
-import { claimScrapeJobForRun, getNextPendingScrapeJob } from "../lib/jobs.js";
+import { startNextJob } from "../lib/job-worker.js";
+import { claimScrapeJobForRun, listPendingScrapeJobs } from "../lib/jobs.js";
 
 const ENV_NAMES = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_SECRET", "LOCAL_TEST_MODE"];
 
@@ -38,7 +38,7 @@ test("local test mode queues and claims only local jobs", async (t) => {
 
   assert.equal(initialJobStatus({ chunkSalesNav: true }), "local_pending");
   assert.equal(initialJobStatus(), "local_pending");
-  await getNextPendingScrapeJob();
+  await listPendingScrapeJobs();
   await claimScrapeJobForRun("job-1");
   assert.equal(calls.length, 2);
   for (const call of calls) {
@@ -50,7 +50,7 @@ test("local test mode queues and claims only local jobs", async (t) => {
 test("the local worker never touches the team's running jobs", async (t) => {
   const calls = setup(t, "true");
 
-  assert.equal(await processNextJobOnce(), false);
+  assert.equal(await startNextJob(), null);
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /status=in\.\(local_pending\)/);
 });
@@ -60,7 +60,7 @@ test("the live queue is unchanged and ignores local jobs", async (t) => {
 
   assert.equal(initialJobStatus({ chunkSalesNav: true }), "chunk_pending");
   assert.equal(initialJobStatus(), "pending");
-  await getNextPendingScrapeJob();
+  await listPendingScrapeJobs();
   await claimScrapeJobForRun("job-1");
   for (const call of calls) {
     assert.match(call.url, /status=in\.\(pending,queued,chunk_pending\)/);

@@ -29,6 +29,3 @@ create table if not exists public.scrape_jobs (
 create index if not exists scrape_jobs_created_at_idx
   on public.scrape_jobs (created_at desc);
 
-create unique index if not exists scrape_jobs_single_active_idx
-  on public.scrape_jobs (active_guard)
-  where status in ('running');

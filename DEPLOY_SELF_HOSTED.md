@@ -29,7 +29,7 @@ npm -v
 
 `next@16.1.6` requires Node.js `20.9.0+`, so Node `22 LTS` is a good target.
 
-## 3. Pull the branch
+## 3. Get the code
 
 ```bash
 cd /var/www
@@ -38,7 +38,7 @@ sudo chown "$USER":"$USER" heyreach-scraper
 cd heyreach-scraper
 git clone <YOUR_REPO_URL> .
 git fetch origin
-git checkout server-deploy
+git checkout main
 ```
 
 ## 4. Add environment variables
@@ -63,10 +63,11 @@ Fill in:
 Optional:
 
 - `JOB_COMPLETE_WEBHOOK_URL` (gets a summary of every finished job; when empty, nothing is sent)
+- `MAX_PARALLEL_JOBS` (how many jobs run at the same time, 1 to 10; defaults to `3`)
 - `JOB_WORKER_POLL_INTERVAL_MS`
 - `JOB_STALE_RUNNING_JOB_MS`
 - `FOLLOWER_SALESNAV_CHUNK_LIMIT` (defaults to `2500`)
-- `FOLLOWER_SALESNAV_CHUNK_COOLDOWN_MS` (defaults to and cannot be lower than `300000`, or 5 minutes)
+- `FOLLOWER_SALESNAV_CHUNK_COOLDOWN_MS` (defaults to and cannot be lower than `900000`, or 15 minutes)
 
 ## 5. Install dependencies and build
 
@@ -141,8 +142,8 @@ curl -I https://heyreach-scraper.weareteamrocket.com
 ```bash
 cd /var/www/heyreach-scraper
 git fetch origin
-git checkout server-deploy
-git pull origin server-deploy
+git checkout main
+git pull origin main
 npm install
 npm run build
 pm2 restart heyreach-web
@@ -152,7 +153,8 @@ pm2 restart heyreach-worker
 ## Notes
 
 - Keep `pm2` in `fork` mode, not cluster mode.
-- Run only one `heyreach-worker` instance.
+- Run only one `heyreach-worker` instance. It runs several jobs at once by itself; a second worker would not know which LinkedIn accounts the first one is using.
+- Parallel jobs need [supabase/migrations/20270103000000_parallel_jobs.sql](supabase/migrations/20270103000000_parallel_jobs.sql). Run it once in Supabase, after the new worker is deployed. Until then only one product job and one follower job run at a time.
 - If the worker crashes mid-job and the job stops updating for 15 minutes, it will be marked failed automatically so the queue can move again.
 - Full per-job logs are saved to server log files before the completion webhook is sent.
 - Back up or rotate the `logs/` directory at the server level if you want long-term retention.
