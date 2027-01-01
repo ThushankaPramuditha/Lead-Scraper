@@ -10,6 +10,7 @@
     "worker": "node --env-file=.env worker.mjs",
     "worker:local": "node --env-file=.env worker.mjs --local",
     "import:jobs": "node --env-file=.env scripts/import-scrape-jobs.mjs",
+    "scrape:salesnav": "node --env-file=.env scripts/scrape-salesnav-direct.mjs",
     "score:ai-leads": "node --env-file=.env scripts/score-leads-autoscrape-ai.mjs",
     "scrape:linkedin-jobs": "node --env-file=.env scripts/scrape-linkedin-jobs.mjs"
   },
