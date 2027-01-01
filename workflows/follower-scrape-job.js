@@ -8,9 +8,8 @@ import {
   buildFollowerLeadBaseRow,
   ensureFollowerLeadTableSupportsEnrichment,
   getFollowerLeadTable,
-  getNextFollowerLeadId,
   loadSavedFollowerJobLeads,
-  upsertFollowerLeadRows,
+  insertFollowerLeadRows,
 } from "../lib/follower-data.js";
 import { savedLeadKey } from "../lib/data.js";
 import { findKnownLeads, leadReuseDays } from "../lib/lead-reuse.js";
@@ -35,6 +34,7 @@ import {
   deleteAddedPosition,
   positionStartDate,
 } from "../lib/gologin-position.js";
+import { acquireLock, withGoLoginBrowser } from "../lib/job-slots.js";
 import { captureGoLoginSalesNavSession } from "../lib/gologin-salesnav.js";
 import {
   DEFAULT_SALESNAV_CHUNK_LIMIT,
@@ -355,7 +355,7 @@ async function preparePositionStep(jobId, job, { addPosition = addCurrentPositio
   let result;
 
   try {
-    result = await addPosition({
+    result = await withGoLoginBrowser(() => addPosition({
       goLoginProfileId: goLoginProfile.id,
       companyId: job.companyUrn,
       companyName: job.companyName,
@@ -369,7 +369,7 @@ async function preparePositionStep(jobId, job, { addPosition = addCurrentPositio
           detail,
         );
       },
-    });
+    }), { onWait: () => ensureJobNotCancelled(jobId) });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Failed to prepare the LinkedIn profile";
@@ -503,7 +503,7 @@ async function prepareChunkPlanStep(jobId, job) {
       );
     }
 
-    const session = await captureGoLoginSalesNavSession({
+    const session = await withGoLoginBrowser(() => captureGoLoginSalesNavSession({
       goLoginProfileId: job.goLoginProfile?.id,
       searchUrl: job.searchUrl,
       expectedPrimaryPositionId,
@@ -516,7 +516,7 @@ async function prepareChunkPlanStep(jobId, job) {
           detail,
         );
       },
-    });
+    }), { onWait: () => ensureJobNotCancelled(jobId) });
     const manifest = await chunkSalesNavigatorSearch({
       searchUrl: job.searchUrl,
       session,
@@ -905,8 +905,6 @@ async function prepareLeadInsertStep(jobId, finalLeadCount) {
     await ensureFollowerLeadTableSupportsEnrichment({ doNotFunnel });
   }
 
-  const startId = await getNextFollowerLeadId({ doNotFunnel });
-
   await updateFollowerScrapeJob(jobId, {
     phase: "fetching-leads",
     step_counts: {
@@ -951,7 +949,6 @@ async function prepareLeadInsertStep(jobId, finalLeadCount) {
       : "Prepared the follower lead insert and enrichment pipeline.",
     {
       finalLeadCount,
-      startId,
       doNotFunnel,
       leadTable,
       skipEnrichment,
@@ -960,7 +957,7 @@ async function prepareLeadInsertStep(jobId, finalLeadCount) {
     },
   );
 
-  return { startId, doNotFunnel, leadTable, skipEnrichment };
+  return { doNotFunnel, leadTable, skipEnrichment };
 }
 
 function normalizedLeadIdentity(lead, fallback) {
@@ -1275,10 +1272,12 @@ async function enrichLeadBatchStep(jobContext, allContexts) {
   };
 }
 
-async function saveLeadBatchStep(jobId, rows, saveState) {
-  await upsertFollowerLeadRows(rows, {
+async function saveLeadBatchStep(jobId, unsavedRows, saveState) {
+  const rows = await insertFollowerLeadRows(unsavedRows, {
     doNotFunnel: saveState.doNotFunnel,
   });
+  saveState.insertedCount += rows.length;
+  saveState.firstInsertedId ??= rows[0].id;
   const job = await loadJobOrThrow(jobId);
 
   await updateFollowerScrapeJob(jobId, {
@@ -1364,23 +1363,14 @@ async function saveLeadsWithoutEnrichmentStep({
       ? await findKnownFollowers(queuedJob, batchLeads, { onlyNewLeads: true, allowReuse: false })
       : () => null;
     const newLeads = batchLeads.filter((item) => knownOf(item)?.action !== "skip");
-    const rowsToSave = newLeads.map((item) => {
-      const id = save.nextId;
-      save.nextId += 1;
-
-      if (save.firstInsertedId === null) {
-        save.firstInsertedId = id;
-      }
-
-      return buildUnenrichedFollowerLeadRow({
+    const rowsToSave = newLeads.map((item) =>
+      buildUnenrichedFollowerLeadRow({
         item,
         queuedJob,
         selectedAccountId: started.selectedAccountId,
-        rowId: id,
-      });
-    });
+      }),
+    );
 
-    save.insertedCount += rowsToSave.length;
     enrichment.completed += batchLeads.length;
     enrichment.skipped += rowsToSave.length;
     enrichment.alreadyHad += batchLeads.length - rowsToSave.length;
@@ -1465,17 +1455,7 @@ async function processLeadsStep({
       batchIndex === leadBatches.length - 1;
 
     if (shouldFlushRows && pendingRows.length) {
-      const rowsToSave = sortRowsById(pendingRows.splice(0)).map((row) => {
-        const id = save.nextId;
-        save.nextId += 1;
-
-        if (save.firstInsertedId === null) {
-          save.firstInsertedId = id;
-        }
-
-        return { ...row, id };
-      });
-      save.insertedCount += rowsToSave.length;
+      const rowsToSave = sortRowsById(pendingRows.splice(0));
       await ensureJobNotCancelled(jobId);
       await saveLeadBatchStep(jobId, rowsToSave, save);
     }
@@ -1558,7 +1538,7 @@ export async function cleanupPositionStep(
   );
 
   try {
-    const result = await removePosition({
+    const result = await withGoLoginBrowser(() => removePosition({
       goLoginProfileId,
       positionId,
       companyId: job.companyUrn,
@@ -1577,7 +1557,7 @@ export async function cleanupPositionStep(
           detail,
         );
       },
-    });
+    }));
 
     if (result.skipped) {
       await markCleanup(
@@ -1924,8 +1904,32 @@ async function sendCompletionWebhookStep(jobId, payload) {
   }
 }
 
+/** Jobs for one company take turns from here on, so nobody is saved twice. */
+async function waitToSaveStep(jobId, job) {
+  let waiting = false;
+
+  return acquireLock(`save-followers:${job.companyUrn || job.companyName}:${job.doNotFunnel}`, {
+    onWait: async () => {
+      await ensureJobNotCancelled(jobId);
+
+      if (!waiting) {
+        waiting = true;
+        await updateFollowerScrapeJob(jobId, { phase: "waiting-to-save" });
+        await logJob(
+          jobId,
+          "info",
+          "waiting_to_save",
+          "Another job is saving leads for the same company, so this one waits to avoid duplicates.",
+        );
+      }
+    },
+  });
+}
+
 // options can replace addPosition and removePosition, so tests never open LinkedIn.
 export async function runFollowerScrapeJob(jobId, options = {}) {
+  let endSaving = null;
+
   try {
     await ensureJobNotCancelled(jobId);
     const queuedJob = await loadJobOrThrow(jobId);
@@ -2176,7 +2180,8 @@ export async function runFollowerScrapeJob(jobId, options = {}) {
     const collected = await collectChunkLeadsStep(jobId, lists);
     const leadCount = collected.leads.length;
     await ensureJobNotCancelled(jobId);
-    const { startId, doNotFunnel, leadTable, skipEnrichment } =
+    endSaving = await waitToSaveStep(jobId, queuedJob);
+    const { doNotFunnel, leadTable, skipEnrichment } =
       await prepareLeadInsertStep(jobId, leadCount);
     const progress = await loadSavedProgress(queuedJob);
     const unsavedLeads = collected.leads.filter(
@@ -2204,7 +2209,6 @@ export async function runFollowerScrapeJob(jobId, options = {}) {
       leadTable,
       insertedCount: progress.insertedCount,
       firstInsertedId: progress.firstInsertedId,
-      nextId: startId,
       skipEnrichment,
     };
     await processLeadsStep({
@@ -2215,6 +2219,8 @@ export async function runFollowerScrapeJob(jobId, options = {}) {
       enrichment,
       save,
     });
+
+    endSaving();
 
     // Everything succeeded, so put the LinkedIn profile back.
     await cleanupPositionStep(jobId, await loadJobOrThrow(jobId), options);
@@ -2252,6 +2258,7 @@ export async function runFollowerScrapeJob(jobId, options = {}) {
       insertedCount: save.insertedCount,
     };
   } catch (error) {
+    endSaving?.();
     const message = error instanceof Error ? error.message : "Follower scrape job failed";
     let currentJob = null;
 

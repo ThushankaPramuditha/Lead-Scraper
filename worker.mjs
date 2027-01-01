@@ -1,4 +1,5 @@
 import { isLocalTestMode } from "./lib/job-queue-mode.js";
+import { parallelJobLimit } from "./lib/job-slots.js";
 import { runWorkerLoop } from "./lib/job-worker.js";
 
 if (process.argv.includes("--local") && !isLocalTestMode()) {
@@ -18,7 +19,7 @@ function requestShutdown(signalName) {
   }
 
   signal.aborted = true;
-  console.log(`[worker] Received ${signalName}, shutting down after the current cycle.`);
+  console.log(`[worker] Received ${signalName}, shutting down after the running jobs.`);
 }
 
 process.on("SIGINT", () => {
@@ -32,7 +33,7 @@ process.on("SIGTERM", () => {
 console.log(
   isLocalTestMode()
     ? "[worker] Local test mode: running only product jobs queued in local test mode."
-    : "[worker] Heyreach scrape worker started.",
+    : `[worker] Heyreach scrape worker started. Up to ${parallelJobLimit()} jobs run at once.`,
 );
 await runWorkerLoop({ signal });
 console.log("[worker] Heyreach scrape worker stopped.");

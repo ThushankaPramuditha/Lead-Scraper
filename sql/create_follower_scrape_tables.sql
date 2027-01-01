@@ -54,6 +54,3 @@ create table if not exists public.follower_scrape_jobs (
 create index if not exists follower_scrape_jobs_created_at_idx
   on public.follower_scrape_jobs (created_at desc);
 
-create unique index if not exists follower_scrape_jobs_single_active_idx
-  on public.follower_scrape_jobs (active_guard)
-  where status in ('running');

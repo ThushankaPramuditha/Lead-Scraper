@@ -5,7 +5,7 @@ import { optionalEnv } from "../../../lib/env.js";
 import {
   FOLLOWERS_SEARCH_URL,
   createFollowerScrapeJob,
-  getActiveFollowerScrapeJob,
+  listRunningFollowerScrapeJobs,
   listFollowerScrapeJobs,
   updateFollowerScrapeJob,
 } from "../../../lib/follower-jobs.js";
@@ -72,13 +72,12 @@ export async function GET(request) {
       limit: pageSize,
     });
     const totalPages = totalCount > 0 ? Math.ceil(totalCount / limit) : 1;
-    const activeJob = await getActiveFollowerScrapeJob();
+    const activeJobs = await listRunningFollowerScrapeJobs();
 
     return NextResponse.json({
       ok: true,
       items,
-      activeJob,
-      activeJobId: activeJob?.id || null,
+      activeJobs,
       followersSearchUrl: FOLLOWERS_SEARCH_URL,
       pagination: {
         page: currentPage,

@@ -16,7 +16,7 @@ Object.assign(process.env, {
 });
 const { retryFollowerScrapeJob } = await import("../lib/follower-jobs.js");
 const { requestPositionRevert } = await import("../lib/follower-position.js");
-const { processNextFollowerJobOnce } = await import("../lib/follower-job-worker.js");
+const { startNextFollowerJob } = await import("../lib/follower-job-worker.js");
 const { runFollowerScrapeJob } = await import("../workflows/follower-scrape-job.js");
 
 test.after(() => {
@@ -70,6 +70,13 @@ function setup(t, stepCounts, fields = {}) {
     },
   };
   return world;
+}
+
+/** Runs the next follower job to its end. False when there was none. */
+async function processNextFollowerJobOnce(options) {
+  const run = await startNextFollowerJob(options);
+  await run?.done;
+  return Boolean(run);
 }
 
 const added = { status: "completed", positionId: "42" };

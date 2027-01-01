@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import ActiveJobs from "./active-jobs.js";
 import GoLoginProfilePicker from "./gologin-profile-picker.js";
 import WeeklySearches from "./weekly-searches.js";
 import { LEAD_SCORE_MAX, LEAD_SCORE_MIN } from "../lib/lead-scoring.js";
@@ -325,7 +326,7 @@ function LeadInsight({ insight, error }) {
   );
 }
 
-function buildOverview(jobs, { totalCount = jobs.length, activeJob = null } = {}) {
+function buildOverview(jobs, { totalCount = jobs.length, runningCount = 0 } = {}) {
   return jobs.reduce(
     (totals, job) => {
       const metrics = buildJobMetrics(job);
@@ -337,7 +338,7 @@ function buildOverview(jobs, { totalCount = jobs.length, activeJob = null } = {}
     },
     {
       total: totalCount,
-      running: activeJob ? 1 : 0,
+      running: runningCount,
       completed: 0,
       leads: 0,
     },
@@ -503,7 +504,7 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
   const [products, setProducts] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [jobsPagination, setJobsPagination] = useState(defaultJobsPagination());
-  const [activeJob, setActiveJob] = useState(null);
+  const [activeJobs, setActiveJobs] = useState([]);
   const [selectedJobId, setSelectedJobId] = useState("");
   const [jobLeads, setJobLeads] = useState({ items: [] });
   const [searchUrl, setSearchUrl] = useState("");
@@ -746,8 +747,11 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
   }, [selectedJobId, selectedJob?.status]);
 
   const overview = useMemo(
-    () => buildOverview(jobs, { totalCount: jobsPagination.totalCount, activeJob }),
-    [jobs, jobsPagination.totalCount, activeJob],
+    () => buildOverview(jobs, {
+        totalCount: jobsPagination.totalCount,
+        runningCount: activeJobs.length,
+      }),
+    [jobs, jobsPagination.totalCount, activeJobs],
   );
   const selectedJobMetrics = useMemo(
     () => buildJobMetrics(selectedJob || {}),
@@ -811,7 +815,7 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
 
     setJobs(nextJobs);
     setJobsPagination(nextPagination);
-    setActiveJob(jobsResponse.activeJob || null);
+    setActiveJobs(jobsResponse.activeJobs || []);
 
     return { nextJobs, nextPagination };
   }
@@ -847,7 +851,7 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
 
     const { nextJobs } = applyJobsResponse(jobsResponse);
     setSelectedJobId((currentSelectedJobId) =>
-      pickJobId(nextJobs, currentSelectedJobId, jobsResponse.activeJobId),
+      pickJobId(nextJobs, currentSelectedJobId, jobsResponse.activeJobs?.[0]?.id),
     );
     setLoadingInitial(false);
     setLoadingJobs(false);
@@ -1333,7 +1337,7 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
                   <div className="chunking-config__notice" role="note">
                     <strong>Long-running mode</strong>
                     <span>
-                      Nothing runs in parallel. Chunk 2 and later—and every retry—wait a minimum
+                      The chunks of one job never run in parallel. Chunk 2 and later—and every retry—wait a minimum
                       of 15 minutes before starting.
                     </span>
                   </div>
@@ -1605,35 +1609,14 @@ export default function ScrapeWizard({ commitInfo, localTestMode = false, userEm
                 </div>
               </div>
 
-              <div className="active-panel">
-                <div className="active-panel__top">
-                  <span className="active-panel__label">Active Job</span>
-                  <div className="active-panel__actions">
-                    <span className={`status-badge status-badge--${activeJob?.status || "idle"}`}>
-                      {statusLabel(activeJob?.status || "idle")}
-                    </span>
-                    {activeJob ? (
-                      <button
-                        className="ui-button ui-button--secondary ui-button--danger"
-                        disabled={stoppingJobId === activeJob.id}
-                        onClick={() => handleStopJob(activeJob.id)}
-                        type="button"
-                      >
-                        {stoppingJobId === activeJob.id ? "Stopping..." : "Stop"}
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-                <strong>{activeJob?.productName || "Nothing running"}</strong>
-                <p>
-                  {activeJob
-                    ? `${formatPhase(activeJob.phase)} · ${formatDuration(activeJob.createdAt, now)}`
-                    : "Queue a job to begin."}
-                </p>
-                {activeJob?.listId ? (
-                  <span className="detail-text">Heyreach list ID: {activeJob.listId}</span>
-                ) : null}
-              </div>
+              <ActiveJobs
+                detailOf={(job) => `${formatPhase(job.phase)} · ${formatDuration(job.createdAt, now)}`}
+                emptyText="Queue a job to begin."
+                jobs={activeJobs}
+                nameOf={(job) => job.productName}
+                onStop={handleStopJob}
+                stoppingJobId={stoppingJobId}
+              />
             </section>
           </aside>
         </section>

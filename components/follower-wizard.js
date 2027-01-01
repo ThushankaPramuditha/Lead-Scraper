@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import ActiveJobs from "./active-jobs.js";
 import { canSkipPositionSetup } from "../lib/follower-position.js";
 
 const JOBS_PAGE_SIZE = 12;
@@ -108,7 +109,7 @@ function buildJobMetrics(job) {
   };
 }
 
-function buildOverview(jobs, { totalCount = jobs.length, activeJob = null } = {}) {
+function buildOverview(jobs, { totalCount = jobs.length, runningCount = 0 } = {}) {
   return jobs.reduce(
     (totals, job) => {
       const metrics = buildJobMetrics(job);
@@ -120,7 +121,7 @@ function buildOverview(jobs, { totalCount = jobs.length, activeJob = null } = {}
     },
     {
       total: totalCount,
-      running: activeJob ? 1 : 0,
+      running: runningCount,
       completed: 0,
       leads: 0,
     },
@@ -299,7 +300,7 @@ export default function FollowerWizard({ commitInfo, userEmail, followersSearchU
   const [accounts, setAccounts] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [jobsPagination, setJobsPagination] = useState(defaultJobsPagination());
-  const [activeJob, setActiveJob] = useState(null);
+  const [activeJobs, setActiveJobs] = useState([]);
   const [selectedJobId, setSelectedJobId] = useState("");
   const [jobLeads, setJobLeads] = useState({ items: [] });
   const [companyUrl, setCompanyUrl] = useState("");
@@ -620,8 +621,11 @@ export default function FollowerWizard({ commitInfo, userEmail, followersSearchU
   }, [selectedJobId, selectedJob?.status]);
 
   const overview = useMemo(
-    () => buildOverview(jobs, { totalCount: jobsPagination.totalCount, activeJob }),
-    [jobs, jobsPagination.totalCount, activeJob],
+    () => buildOverview(jobs, {
+        totalCount: jobsPagination.totalCount,
+        runningCount: activeJobs.length,
+      }),
+    [jobs, jobsPagination.totalCount, activeJobs],
   );
   const selectedJobMetrics = useMemo(
     () => buildJobMetrics(selectedJob || {}),
@@ -710,7 +714,7 @@ export default function FollowerWizard({ commitInfo, userEmail, followersSearchU
 
     setJobs(nextJobs);
     setJobsPagination(nextPagination);
-    setActiveJob(jobsResponse.activeJob || null);
+    setActiveJobs(jobsResponse.activeJobs || []);
 
     return { nextJobs, nextPagination };
   }
@@ -745,7 +749,7 @@ export default function FollowerWizard({ commitInfo, userEmail, followersSearchU
 
     const { nextJobs } = applyJobsResponse(jobsResponse);
     setSelectedJobId((currentSelectedJobId) =>
-      pickJobId(nextJobs, currentSelectedJobId, jobsResponse.activeJobId),
+      pickJobId(nextJobs, currentSelectedJobId, jobsResponse.activeJobs?.[0]?.id),
     );
     setLoadingInitial(false);
     setLoadingJobs(false);
@@ -1571,44 +1575,15 @@ export default function FollowerWizard({ commitInfo, userEmail, followersSearchU
                 </div>
               </div>
 
-              <div className="active-panel">
-                <div className="active-panel__top">
-                  <span className="active-panel__label">Active Job</span>
-                  <div className="active-panel__actions">
-                    <span className={`status-badge status-badge--${activeJob?.status || "idle"}`}>
-                      {statusLabel(activeJob?.status || "idle")}
-                    </span>
-                    {activeJob ? (
-                      <button
-                        className="ui-button ui-button--secondary ui-button--danger"
-                        disabled={stoppingJobId === activeJob.id}
-                        onClick={() => handleStopJob(activeJob.id)}
-                        type="button"
-                      >
-                        {stoppingJobId === activeJob.id ? "Stopping..." : "Stop"}
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="active-panel__company">
-                  {activeJob?.companyProfile?.logoUrl ? (
-                    <img
-                      alt={`${activeJob.companyName || "Company"} logo`}
-                      className="company-card__logo company-card__logo--xs"
-                      src={activeJob.companyProfile.logoUrl}
-                    />
-                  ) : null}
-                  <strong>{activeJob?.companyName || "Nothing running"}</strong>
-                </div>
-                <p>
-                  {activeJob
-                    ? `${formatPhase(activeJob.phase)} · ${formatDuration(activeJob.createdAt, now)}`
-                    : "Queue a follower job to begin."}
-                </p>
-                {activeJob?.listId ? (
-                  <span className="detail-text">Heyreach list ID: {activeJob.listId}</span>
-                ) : null}
-              </div>
+              <ActiveJobs
+                detailOf={(job) => `${formatPhase(job.phase)} · ${formatDuration(job.createdAt, now)}`}
+                emptyText="Queue a follower job to begin."
+                jobs={activeJobs}
+                logoOf={(job) => job.companyProfile?.logoUrl}
+                nameOf={(job) => job.companyName}
+                onStop={handleStopJob}
+                stoppingJobId={stoppingJobId}
+              />
             </section>
           </aside>
         </section>

@@ -10,12 +10,10 @@ import {
   ensureLeadTableSupportsEnrichment,
   getLeadTableForProductColor,
   getLeadTablesForProductColor,
-  getNextLeadAutoscrapeId,
-  isPremiumLeadRow,
   loadSavedJobLeads,
   saveRecoveredEnrichment,
   savedLeadKey,
-  upsertLeadRows,
+  insertLeadRows,
 } from "../lib/data.js";
 import {
   mergeLeadScoreSummaries,
@@ -41,6 +39,14 @@ import {
 } from "../lib/heyreach.js";
 import { appendJobLog, appendJobLogs, errorContext } from "../lib/job-logs.js";
 import { optionalEnv } from "../lib/env.js";
+import {
+  acquireLock,
+  areFree,
+  hold,
+  release,
+  senderKey,
+  withGoLoginBrowser,
+} from "../lib/job-slots.js";
 import { captureGoLoginSalesNavSession } from "../lib/gologin-salesnav.js";
 import {
   DEFAULT_SALESNAV_CHUNK_LIMIT,
@@ -67,6 +73,7 @@ const SALESNAV_CHUNK_LIMIT =
 const JOB_COMPLETE_WEBHOOK_URL = optionalEnv("JOB_COMPLETE_WEBHOOK_URL");
 const HEYREACH_STAGE_FAILED_MESSAGE = "Failed in Heyreach Stage";
 const CANCEL_POLL_INTERVAL_MS = 500;
+const SENDER_POLL_INTERVAL_MS = 5000;
 
 class JobCancelledError extends Error {
   constructor(jobId) {
@@ -265,7 +272,7 @@ async function prepareChunkPlanStep(jobId, job) {
   );
 
   try {
-    const session = await captureGoLoginSalesNavSession({
+    const session = await withGoLoginBrowser(() => captureGoLoginSalesNavSession({
       goLoginProfileId: job.goLoginProfile?.id,
       searchUrl: job.searchUrl,
       onProgress: async ({ event, ...detail }) => {
@@ -277,7 +284,7 @@ async function prepareChunkPlanStep(jobId, job) {
           detail,
         );
       },
-    });
+    }), { onWait: () => ensureJobNotCancelled(jobId) });
     const manifest = await chunkSalesNavigatorSearch({
       searchUrl: job.searchUrl,
       session,
@@ -448,28 +455,58 @@ function buildChunkListName(productName, chunkIndex, chunkCount) {
     : productName;
 }
 
+/** Chooses a sender that no other running job uses, waiting for one if needed. */
+async function chooseFreeAccount(jobId, job, accounts, previousAccountId) {
+  let waiting = false;
+
+  while (true) {
+    // The first attempt uses the sender the user picked; a retry may use another one.
+    const picked =
+      previousAccountId === null
+        ? accounts.filter((account) => String(account.id) === String(job.senderChoice))
+        : [];
+    const usable = picked.length ? picked : accounts;
+    const free = usable.filter((account) => areFree([senderKey(account.id)], jobId));
+
+    if (free.length || !usable.length) {
+      const account = chooseAccountForRetry(free, job.senderChoice, previousAccountId);
+      hold(jobId, [senderKey(account.id)]);
+      return account;
+    }
+
+    if (!waiting) {
+      waiting = true;
+      await updateScrapeJob(jobId, { phase: "waiting-for-free-sender" });
+      await logJob(
+        jobId,
+        "info",
+        "waiting_for_free_sender",
+        "Every valid sender is used by another running job, so this one waits.",
+      );
+    }
+    await sleepWithCancellation(jobId, SENDER_POLL_INTERVAL_MS);
+  }
+}
+
 async function startScrapeStep(
   jobId,
   attempt,
   previousAccountId = null,
   { chunkItem = null, chunkIndex = 0, chunkCount = 1, completedLists = [] } = {},
 ) {
-  const job = await getScrapeJob(jobId);
-
-  if (!job) {
-    throw new Error(`Scrape job ${jobId} was not found`);
-  }
-
+  const queuedJob = await loadJobOrThrow(jobId);
   const token = await ensureAccessToken();
   const accountPayload = await loadValidAccounts({
     token,
-    orgUnitId: job.orgUnitId,
+    orgUnitId: queuedJob.orgUnitId,
   });
-  const selectedAccount = chooseAccountForRetry(
+  const selectedAccount = await chooseFreeAccount(
+    jobId,
+    queuedJob,
     accountPayload.items || [],
-    job.senderChoice,
     previousAccountId,
   );
+  const job = await loadJobOrThrow(jobId);
   const finalLinkedinAccountId = selectedAccount.id;
   const scrapeResponse = await createScrape({
     token,
@@ -793,10 +830,6 @@ async function prepareLeadInsertStep(jobId, finalLeadCount, progress) {
       doNotFunnel,
     }),
   ]);
-  const [premiumStartId, nonPremiumStartId] = await Promise.all([
-    getNextLeadAutoscrapeId(productColor, { doNotFunnel }),
-    getNextLeadAutoscrapeId(productColor, { premium: false, doNotFunnel }),
-  ]);
 
   await updateScrapeJob(jobId, {
     phase: "fetching-leads",
@@ -843,8 +876,6 @@ async function prepareLeadInsertStep(jobId, finalLeadCount, progress) {
     "Prepared the lead insert and enrichment pipeline.",
     {
       finalLeadCount,
-      premiumStartId,
-      nonPremiumStartId,
       productColor,
       doNotFunnel,
       leadTables,
@@ -854,10 +885,6 @@ async function prepareLeadInsertStep(jobId, finalLeadCount, progress) {
   );
 
   return {
-    startIds: {
-      premium: premiumStartId,
-      nonPremium: nonPremiumStartId,
-    },
     productColor,
     doNotFunnel,
     leadTables,
@@ -1374,24 +1401,23 @@ async function scoreAndSaveRows(jobId, rows, save) {
     return; // Every lead in this stretch was already in the database.
   }
 
-  const rowsToSave = sortRowsById(rows)
-    .map((row) => scoreEnrichedLeadRow(row))
-    .map((row) => {
-      const geography = isPremiumLeadRow(row) ? "premium" : "nonPremium";
-      const id = save.nextIds[geography];
-      save.nextIds[geography] += 1;
-      save.insertedCounts[geography] += 1;
-      save.firstInsertedIds[geography] ??= id;
-      save.firstInsertedId ??= id;
+  const inserted = await insertLeadRows(
+    sortRowsById(rows).map((row) => scoreEnrichedLeadRow(row)),
+    { productColor: save.productColor, doNotFunnel: save.doNotFunnel },
+  );
+  const rowsToSave = [...inserted.premium, ...inserted.nonPremium];
 
-      return { ...row, id };
-    });
+  for (const geography of ["premium", "nonPremium"]) {
+    save.insertedCounts[geography] += inserted[geography].length;
+    save.firstInsertedIds[geography] ??= inserted[geography][0]?.id ?? null;
+  }
+  save.firstInsertedId ??= rowsToSave[0].id;
   save.insertedCount += rowsToSave.length;
   save.leadScoreSummary = mergeLeadScoreSummaries(
     save.leadScoreSummary,
     summarizeLeadScores(rowsToSave),
   );
-  await saveLeadBatchStep(jobId, rowsToSave, save);
+  await recordSavedBatchStep(jobId, rowsToSave, save);
 }
 
 /** Counts what a job has in the database, so a resumed job continues its totals. */
@@ -1473,11 +1499,7 @@ async function findKnownLeadsStep(jobId, options) {
   }
 }
 
-async function saveLeadBatchStep(jobId, rows, saveState) {
-  await upsertLeadRows(rows, {
-    productColor: saveState.productColor,
-    doNotFunnel: saveState.doNotFunnel,
-  });
+async function recordSavedBatchStep(jobId, rows, saveState) {
   const job = await getScrapeJob(jobId);
 
   if (!job) {
@@ -1945,10 +1967,37 @@ async function runFailedEnrichments(jobId) {
   return { jobId, ...result };
 }
 
+/**
+ * Jobs for one product take turns from here on. Each checks who the product already
+ * has, so running them together could save the same person twice.
+ */
+async function waitToSaveStep(jobId, job) {
+  let waiting = false;
+
+  return acquireLock(`save:${job.productId}:${job.productColor}:${job.doNotFunnel}`, {
+    onWait: async () => {
+      await ensureJobNotCancelled(jobId);
+
+      if (!waiting) {
+        waiting = true;
+        await updateScrapeJob(jobId, { phase: "waiting-to-save" });
+        await logJob(
+          jobId,
+          "info",
+          "waiting_to_save",
+          "Another job is saving leads for the same product, so this one waits to avoid duplicates.",
+        );
+      }
+    },
+  });
+}
+
 export async function runScrapeJob(jobId) {
   if (isReenrichmentPending(await loadJobStep(jobId))) {
     return runFailedEnrichments(jobId);
   }
+
+  let endSaving = null;
 
   try {
     await ensureJobNotCancelled(jobId);
@@ -2150,8 +2199,9 @@ export async function runScrapeJob(jobId) {
     }
 
     await ensureJobNotCancelled(jobId);
+    endSaving = await waitToSaveStep(jobId, queuedJob);
     const progress = await loadSavedProgress(queuedJob);
-    const { startIds, productColor, leadTables } = await prepareLeadInsertStep(
+    const { productColor, leadTables } = await prepareLeadInsertStep(
       jobId,
       leadCount,
       progress,
@@ -2174,9 +2224,6 @@ export async function runScrapeJob(jobId) {
       leadTable: leadTables.premium,
       leadTables,
       ...progress.save,
-      nextIds: {
-        ...startIds,
-      },
     };
     if (queuedJob.chunkSalesNav) {
       await processCollectedLeadsStep({
@@ -2260,5 +2307,8 @@ export async function runScrapeJob(jobId) {
     );
     await sendCompletionWebhookStep(jobId, buildWebhookPayload(failedJob));
     throw error;
+  } finally {
+    endSaving?.();
+    release(jobId);
   }
 }
